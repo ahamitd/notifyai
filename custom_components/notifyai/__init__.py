@@ -193,13 +193,37 @@ Mode: {mode}"""
                 if "." in target:
                     try:
                         domain, service = target.split(".", 1)
-                        await hass.services.async_call(
-                            domain, service,
-                            {"title": title, "message": body},
-                            blocking=False 
-                        )
+
+                        # Legacy notify.* service (e.g. notify.mobile_app_...)
+                        if hass.services.has_service(domain, service):
+                            await hass.services.async_call(
+                                domain,
+                                service,
+                                {"title": title, "message": body},
+                                blocking=False,
+                            )
+                        # Modern notify.* entity (e.g. Telegram bot notify entity)
+                        elif domain == "notify" and (state := hass.states.get(target)) is not None:
+                            supported_features = state.attributes.get("supported_features", 0)
+                            # NotifyEntityFeature.TITLE = 1
+                            if supported_features & 1:
+                                service_data = {"title": title, "message": body}
+                            else:
+                                service_data = {
+                                    "message": f"{title}\n{body}" if title else body
+                                }
+
+                            await hass.services.async_call(
+                                "notify",
+                                "send_message",
+                                service_data,
+                                target={"entity_id": target},
+                                blocking=False,
+                            )
+                        else:
+                            _LOGGER.error("Notify service or entity not found: %s", target)
                     except Exception as e:
-                         _LOGGER.error("Failed to call notify service %s: %s", target, e)
+                        _LOGGER.error("Failed to call notify target %s: %s", target, e)
                 else:
                     _LOGGER.warning("Invalid notify_service format: %s", target)
             
