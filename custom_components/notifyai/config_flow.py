@@ -196,19 +196,26 @@ class AiNotificationOptionsFlowHandler(config_entries.OptionsFlow):
         return f"{api_key[:3]}...{api_key[-3:]}"
     
     def _get_notify_services(self) -> dict:
-        """Get all available notify services in Home Assistant."""
+        """Get all available notify services and notify entities in Home Assistant."""
         notify_services = {"none": "Yok"}  # Use "none" as sentinel value instead of ""
-        
-        # Get all services in the notify domain
-        if self.hass and hasattr(self.hass, 'services'):
+
+        # Get all legacy services in the notify domain
+        if self.hass and hasattr(self.hass, "services"):
             services = self.hass.services.async_services()
-            if 'notify' in services:
-                for service_name in services['notify']:
-                    # Create full service name (e.g., notify.mobile)
+            if "notify" in services:
+                for service_name in services["notify"]:
+                    if service_name == "send_message":
+                        continue  # Generic entity action, not a standalone target
                     full_name = f"notify.{service_name}"
-                    # Use service name as display name
                     notify_services[full_name] = service_name
-        
+
+        # Get all modern notify.* entities (e.g. Telegram bot notify entities)
+        if self.hass and hasattr(self.hass, "states"):
+            for state in self.hass.states.async_all("notify"):
+                if state.entity_id not in notify_services:
+                    friendly_name = state.attributes.get("friendly_name", state.entity_id)
+                    notify_services[state.entity_id] = f"{friendly_name} ({state.entity_id})"
+
         return notify_services
 
     async def async_step_init(self, user_input=None):
